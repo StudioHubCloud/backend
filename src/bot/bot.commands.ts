@@ -23,11 +23,14 @@ export class BotCommands {
 
   initComposerHandlers() {
     //add schedule commant with screenshots of current schedule
+    // /start always gets the person out of anything: runs before the Stage (BotService), so no scene step can swallow it.
+    // ctx.scene doesn't exist here yet, so the session is reset directly: scene + its state, paginated menus, payout tails
+    // (scenes have no leave handlers, so this is scene.leave() and more). Kept: a parent's profile bindings
+    // (ProfileMenuHelper) — without them an old message opened for a child would act for whatever profile is selected now.
     this.composer.command('start', async (ctx, next) => {
-      if (ctx.scene) {
-        await ctx.scene.leave()
-      }
-      await next()
+      const profileMenus = ctx.session?.profileMenus
+      ctx.session = profileMenus ? { profileMenus } : {}
+      return await next()
     })
 
     this.composer.command('info', (ctx) => {
