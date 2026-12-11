@@ -40,7 +40,9 @@ export class StudioPayoutRuleService {
     return this.getApplicableRules(allRules || [], staffMemberId)
   }
 
-  private getApplicableRules(studioPayoutRules: StudioPayoutRuleSelectModel[], staffMemberId: string) {
+  private getApplicableRules(allRules: StudioPayoutRuleSelectModel[], staffMemberId: string) {
+    // Group rules only price their group's trainings (see getGroupRules), never the trainer's other work
+    const studioPayoutRules = allRules.filter((rule) => rule.groupId === null)
     if (!studioPayoutRules?.length) {
       this.logger.warn('No studio payout rules found')
       throw new NotFoundException('No studio payout rules found, cannot calculate staff payout salary')
@@ -64,5 +66,27 @@ export class StudioPayoutRuleService {
     }
 
     return { fixedRule, perSignUpRule, percentageRule, bonusRule }
+  }
+
+  /**
+   * Groups with their own FIXED + PER_SIGNUP pair (group_id set), keyed by group id: their trainings are paid by it
+   * instead of the trainer's rules. A group with only one of the two rules is ignored (falls back to the trainer's).
+   */
+  async getGroupPayoutRules() {
+    const groupRules = (await this.getStudioPayoutRules()).filter((rule) => rule.groupId !== null)
+    const rulesByGroupId = new Map<number, { fixedRule: StudioPayoutRuleSelectModel; perSignUpRule: StudioPayoutRuleSelectModel }>()
+
+    for (const groupId of new Set(groupRules.map((rule) => rule.groupId as number))) {
+      const rules = groupRules.filter((rule) => rule.groupId === groupId)
+      const fixedRule = rules.find((rule) => rule.type === StudioPayoutRuleTypeEnum.FIXED)
+      const perSignUpRule = rules.find((rule) => rule.type === StudioPayoutRuleTypeEnum.PER_SIGNUP)
+      if (fixedRule && perSignUpRule) {
+        rulesByGroupId.set(groupId, { fixedRule, perSignUpRule })
+      } else {
+        this.logger.warn(`Group ${groupId} payout rules need both FIXED and PER_SIGNUP, using the trainer's rules`)
+      }
+    }
+
+    return rulesByGroupId
   }
 }

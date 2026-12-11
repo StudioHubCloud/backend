@@ -2,6 +2,7 @@ import { decimal, varchar, pgTable as table, uuid, index, timestamp, integer, bo
 import { relations } from 'drizzle-orm'
 import { studio } from './studio.schema'
 import { staffMember } from './staff-member.schema'
+import { group } from './group.schema'
 import { StudioPayoutRuleTypePgEnum } from '../database.enums'
 
 export const studioPayoutRule = table(
@@ -19,12 +20,20 @@ export const studioPayoutRule = table(
     .references(() => studio.id, { onDelete: 'cascade' })
     .notNull(),
     staffMemberId: uuid('staff_member_id').references(() => staffMember.id, { onDelete: 'cascade' }), // null = applies to all staff
+    // Set = FIXED / PER_SIGNUP rule of this group only (e.g. a PRO team paid per person): overrides the trainer's
+    // rules for the group's trainings, whoever trains it. Null = a trainer / studio-wide rule
+    groupId: integer('group_id').references(() => group.id, { onDelete: 'cascade' }),
     createdAt: timestamp('created_at', { mode: 'string' }).notNull().defaultNow(),
   },
-  (table) => [index().on(table.studioId, table.isActive), index().on(table.studioId, table.staffMemberId, table.isActive)],
+  (table) => [
+    index().on(table.studioId, table.isActive),
+    index().on(table.studioId, table.staffMemberId, table.isActive),
+    index().on(table.groupId),
+  ],
 )
 
 export const studio_payout_rule_relations = relations(studioPayoutRule, ({ one }) => ({
   studio: one(studio, { fields: [studioPayoutRule.studioId], references: [studio.id] }),
   staffMember: one(staffMember, { fields: [studioPayoutRule.staffMemberId], references: [staffMember.id] }),
+  group: one(group, { fields: [studioPayoutRule.groupId], references: [group.id] }),
 }))

@@ -63,10 +63,11 @@ export class StaffMemberPayoutService {
       return cachedSalaryResults
     }
 
-    const [allTrainings, allPersonalTrainings, staffMemberRules] = await Promise.all([
+    const [allTrainings, allPersonalTrainings, staffMemberRules, groupRules] = await Promise.all([
       this.trainingService.getAllTrainingsForStaffMemberSalary(staffMember.id, endDateBoundary),
       this.personalTrainingSignupService.getUnpaidForStaffMemberSalary(staffMember.id, endDateBoundary),
       this.studioPayoutRuleService.getStaffmemberApplicablePayoutRules(staffMember.id),
+      this.studioPayoutRuleService.getGroupPayoutRules(),
     ])
 
     const { fixedRule: FIXED_RULE, perSignUpRule: PER_SIGNUP_RULE, percentageRule: PERCENTAGE_RULE, bonusRule: BONUS_RULE } = staffMemberRules
@@ -82,12 +83,22 @@ export class StaffMemberPayoutService {
 
     let groupPayout = 0
     let unmarkedTrainingCount = 0
+    // The bonus average counts only trainings paid by the trainer's rules, not groups with their own (PRO team)
+    let bonusSignups = 0
+    let bonusTrainings = 0
 
     for (const training of allTrainings) {
       // The trainer is paid per confirmed attendee; a training nobody marked is closed with 0
       const signups = training.trainingSignups ?? []
       const confirmedSignups = signups.filter((signup) => signup.confirmedAt)
-      const payout = this.calculateTrainingPayout(confirmedSignups.length, FIXED_RULE, PER_SIGNUP_RULE)
+      const ownGroupRules = groupRules.get(training.groupId)
+      const payout = ownGroupRules
+        ? this.calculateTrainingPayout(confirmedSignups.length, ownGroupRules.fixedRule, ownGroupRules.perSignUpRule)
+        : this.calculateTrainingPayout(confirmedSignups.length, FIXED_RULE, PER_SIGNUP_RULE)
+      if (!ownGroupRules) {
+        bonusSignups += confirmedSignups.length
+        bonusTrainings += 1
+      }
       if (!confirmedSignups.length) {
         unmarkedTrainingCount += 1
       }
@@ -141,7 +152,7 @@ export class StaffMemberPayoutService {
     const personalTrainingIds = allPersonalTrainings.map((session) => session.id)
 
     const baseStatistics = this.calculatePayoutStatistics(groups, groupPayout, personalTrainings, personalPayoutPercentage)
-    const { averageSignups, bonus } = this.calculateBonus(baseStatistics.totalSignups, baseStatistics.totalTrainings, BONUS_RULE)
+    const { averageSignups, bonus } = this.calculateBonus(bonusSignups, bonusTrainings, BONUS_RULE)
     const statistics: TSalaryPayoutResult['statistics'] = {
       ...baseStatistics,
       personalNoShowCount: personalTrainings.filter((session) => session.isNoShow).length,
